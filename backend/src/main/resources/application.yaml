@@ -35,3 +35,8 @@ logging:
   level:
     root: INFO
     com.cognitivecare: DEBUG
+cognitive-care:
+  ai-service:
+    base-url: ${AI_SERVICE_BASE_URL:http://127.0.0.1:8001}
+    connect-timeout-ms: 3000
+    read-timeout-ms: 5000

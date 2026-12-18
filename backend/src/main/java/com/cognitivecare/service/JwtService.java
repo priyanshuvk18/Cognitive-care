@@ -12,7 +12,7 @@ public class JwtService {
  public JwtService(JwtEncoder encoder){this.encoder=encoder;}
  public String generateAccessToken(User user){
   Instant now=Instant.now();
-  var claims=JwtClaimsSet.builder().issuer("cognitive-care").audience(List.of("cognitive-care-api")).subject(user.getId().toString()).issuedAt(now).expiresAt(now.plusSeconds(ACCESS_TOKEN_SECONDS)).id(UUID.randomUUID().toString()).claim("role",user.getRole().name()).build();
+  var claims=JwtClaimsSet.builder().issuer("cognitive-care").audience(List.of("cognitive-care-api")).subject(user.getId().toString()).issuedAt(now).expiresAt(now.plusSeconds(ACCESS_TOKEN_SECONDS)).id(UUID.randomUUID().toString()).claim("role",user.getRole().name()).claim("auth_version",user.getAuthVersion()).build();
   return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(),claims)).getTokenValue();
  }
 }

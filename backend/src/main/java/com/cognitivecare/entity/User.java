@@ -30,6 +30,9 @@ public class User {
     @Column(nullable = false)
     private boolean enabled = true;
 
+    @Column(name = "auth_version", nullable = false)
+    private long authVersion = 0;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -62,6 +65,7 @@ public class User {
     public Role getRole() { return role; }
     public String getPreferredLanguage() { return preferredLanguage; }
     public boolean isEnabled() { return enabled; }
+    public long getAuthVersion() { return authVersion; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 

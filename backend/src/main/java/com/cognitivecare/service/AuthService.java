@@ -31,7 +31,7 @@ public class AuthService {
   return issue(user,UUID.randomUUID().toString(),Instant.now().plus(7,ChronoUnit.DAYS));
  }
  @Transactional public AuthResponse login(LoginRequest r){
-  validate(r.password()); User user=users.findByEmailIgnoreCase(normalize(r.email())).orElse(null);
+  validate(r.password()); User user=em.createQuery("select u from User u where lower(u.email)=:email",User.class).setParameter("email",normalize(r.email())).setLockMode(LockModeType.PESSIMISTIC_WRITE).getResultList().stream().findFirst().orElse(null);
   boolean match=passwords.matches(r.password(),user==null?dummyHash:user.getPasswordHash());
   if(user==null || !match || !user.isEnabled()) throw unauthorized();
   return issue(user,UUID.randomUUID().toString(),Instant.now().plus(7,ChronoUnit.DAYS));

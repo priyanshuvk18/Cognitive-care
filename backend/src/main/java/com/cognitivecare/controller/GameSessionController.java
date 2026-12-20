@@ -36,6 +36,16 @@ public class GameSessionController {
             .body(sessions.start(id(jwt),request));
     }
 
+    @PostMapping("/levels/{gameCode}/{levelNumber}")
+    public ResponseEntity<ChallengeResponse> startLevel(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable String gameCode,
+            @PathVariable int levelNumber) {
+
+        return ResponseEntity.status(HttpStatus.CREATED)
+            .cacheControl(CacheControl.noStore())
+            .body(sessions.startLevel(id(jwt), gameCode, levelNumber));
+    }
     @PostMapping("/{uuid}/complete")
     public ResultResponse complete(
             @AuthenticationPrincipal Jwt jwt,

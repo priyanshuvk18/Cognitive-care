@@ -18,10 +18,14 @@ import java.util.stream.Collectors;
 public class GameSessionService {
 
     private final JdbcTemplate db;
+    private final LevelCompletionService levelCompletion;
     private final SecureRandom random = new SecureRandom();
 
-    public GameSessionService(JdbcTemplate db) {
+    public GameSessionService(
+            JdbcTemplate db,
+            LevelCompletionService levelCompletion) {
         this.db = db;
+        this.levelCompletion = levelCompletion;
     }
 
     private AuthException fail(HttpStatus status, String message) {
@@ -29,6 +33,9 @@ public class GameSessionService {
     }
 
     private record Session(
+        long id,
+        long gameId,
+        Long levelId,
         String uuid,
         String status,
         String challenge,
@@ -37,12 +44,15 @@ public class GameSessionService {
 
     private Session lock(long userId, String uuid) {
         return db.query("""
-            SELECT session_uuid,status,challenge,started_at
+            SELECT id,game_id,level_id,session_uuid,status,challenge,started_at
             FROM game_sessions
             WHERE session_uuid=? AND user_id=?
             FOR UPDATE
             """,
             (rs,n) -> new Session(
+                rs.getLong("id"),
+                rs.getLong("game_id"),
+                rs.getObject("level_id", Long.class),
                 rs.getString("session_uuid"),
                 rs.getString("status"),
                 rs.getString("challenge"),
@@ -109,6 +119,99 @@ public class GameSessionService {
         );
     }
 
+    private record Level(
+        long id,
+        long gameId,
+        String gameCode,
+        String difficulty,
+        int challengeLength,
+        int previewSeconds
+    ) {}
+
+    @Transactional
+    public ChallengeResponse startLevel(
+            long userId, String gameCode, int levelNumber) {
+
+        if (levelNumber < 1 || levelNumber > 30) {
+            throw fail(HttpStatus.BAD_REQUEST, "Invalid level number");
+        }
+
+        if (!Set.of("rangoli-memory", "festival-sequence")
+                .contains(gameCode)) {
+            throw fail(HttpStatus.BAD_REQUEST,
+                "Game engine not yet available");
+        }
+
+        Level level = db.query("""
+            SELECT gl.id, gl.game_id, g.code AS game_code,
+                   gl.difficulty, gl.challenge_length,
+                   gl.preview_seconds
+            FROM game_levels gl
+            JOIN games g ON g.id = gl.game_id
+            WHERE g.code = ?
+              AND g.enabled = TRUE
+              AND gl.level_number = ?
+              AND gl.is_active = TRUE
+            """,
+            (rs, n) -> new Level(
+                rs.getLong("id"),
+                rs.getLong("game_id"),
+                rs.getString("game_code"),
+                rs.getString("difficulty"),
+                rs.getInt("challenge_length"),
+                rs.getInt("preview_seconds")
+            ),
+            gameCode, levelNumber
+        ).stream().findFirst().orElseThrow(
+            () -> fail(HttpStatus.NOT_FOUND, "Active level not found")
+        );
+
+        db.update("""
+            INSERT IGNORE INTO user_game_progress
+                (user_id, game_id, current_level, total_xp, total_stars)
+            VALUES (?, ?, 1, 0, 0)
+            """, userId, level.gameId());
+
+        Integer currentLevel = db.queryForObject("""
+            SELECT current_level
+            FROM user_game_progress
+            WHERE user_id = ? AND game_id = ?
+            FOR UPDATE
+            """, Integer.class, userId, level.gameId());
+
+        if (currentLevel == null || levelNumber > currentLevel) {
+            throw fail(HttpStatus.FORBIDDEN, "Level is locked");
+        }
+
+        List<Integer> challenge = new ArrayList<>();
+        for (int i = 0; i < level.challengeLength(); i++) {
+            challenge.add(random.nextInt(9));
+        }
+
+        String encoded = challenge.stream()
+            .map(String::valueOf)
+            .collect(Collectors.joining(","));
+
+        String uuid = UUID.randomUUID().toString();
+
+        db.update("""
+            INSERT INTO game_sessions
+                (session_uuid, user_id, game_id, level_id,
+                 difficulty, status, challenge)
+            VALUES (?, ?, ?, ?, ?, 'STARTED', ?)
+            """,
+            uuid, userId, level.gameId(), level.id(),
+            level.difficulty(), encoded
+        );
+
+        return new ChallengeResponse(
+            uuid,
+            level.gameCode(),
+            level.difficulty(),
+            challenge,
+            level.previewSeconds()
+        );
+    }
     @Transactional
     public ResultResponse complete(
             long userId,String uuid,CompleteRequest request) {
@@ -172,6 +275,18 @@ public class GameSessionService {
                 completed_at=CURRENT_TIMESTAMP
             WHERE session_uuid=? AND user_id=?
             """,score,accuracy,duration,submitted,uuid,userId);
+
+        if (session.levelId() != null) {
+            levelCompletion.process(
+                userId,
+                session.id(),
+                session.gameId(),
+                session.levelId(),
+                score,
+                accuracy,
+                duration
+            );
+        }
 
         return new ResultResponse(
             uuid,score,accuracy,duration,1,"COMPLETED"

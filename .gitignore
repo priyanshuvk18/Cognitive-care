@@ -20,3 +20,8 @@ playwright-report/
 test-results/
 .DS_Store
 Thumbs.db
+
+# Local database and implementation backups
+batch*-backup-*/
+*_backup_*.sql
+*_backup.sql

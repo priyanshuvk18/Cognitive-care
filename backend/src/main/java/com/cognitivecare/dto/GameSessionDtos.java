@@ -15,8 +15,14 @@ public final class GameSessionDtos {
 
     public record CompleteRequest(
         @NotNull @Size(min=1,max=20)
-        List<@NotNull @Min(0) @Max(8) Integer> answer
-    ) {}
+        List<@NotNull @Min(0) @Max(8) Integer> answer,
+        @Min(1) @Max(200)
+        Integer attempts
+    ) {
+        public CompleteRequest(List<Integer> answer) {
+            this(answer, null);
+        }
+    }
 
     public record ChallengeResponse(
         String sessionId,

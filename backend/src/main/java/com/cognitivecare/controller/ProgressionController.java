@@ -44,6 +44,15 @@ public class ProgressionController {
             .body(progression.getProgress(id(jwt), gameCode));
     }
 
+    @GetMapping("/summary")
+    public ResponseEntity<Map<String, Object>> summary(
+            @AuthenticationPrincipal Jwt jwt) {
+
+        return ResponseEntity.ok()
+            .cacheControl(CacheControl.noStore())
+            .body(progression.getSummary(id(jwt)));
+    }
+
     @GetMapping("/achievements")
     public ResponseEntity<List<Map<String, Object>>> achievements(
             @AuthenticationPrincipal Jwt jwt) {

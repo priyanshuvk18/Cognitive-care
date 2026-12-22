@@ -63,6 +63,19 @@ public class GameSessionService {
         );
     }
 
+    private static final Set<String> SUPPORTED_GAMES = Set.of(
+        "rangoli-memory",
+        "masala-match",
+        "festival-sequence",
+        "tabla-rhythm",
+        "village-explorer",
+        "bazaar-challenge"
+    );
+
+    private int symbolBoundForGame(String gameCode) {
+        return "tabla-rhythm".equals(gameCode) ? 6 : 9;
+    }
+
     @Transactional
     public ChallengeResponse start(long userId, StartRequest r) {
 
@@ -75,8 +88,7 @@ public class GameSessionService {
             () -> fail(HttpStatus.NOT_FOUND,"Game not found")
         );
 
-        if (!Set.of("rangoli-memory","festival-sequence")
-                .contains(r.gameCode())) {
+        if (!SUPPORTED_GAMES.contains(r.gameCode())) {
             throw fail(HttpStatus.BAD_REQUEST,
                 "Game engine not yet available");
         }
@@ -95,10 +107,11 @@ public class GameSessionService {
             default -> 5;
         };
 
+        int bound = symbolBoundForGame(r.gameCode());
         List<Integer> challenge = new ArrayList<>();
 
         for (int i=0;i<length;i++) {
-            challenge.add(random.nextInt(9));
+            challenge.add(random.nextInt(bound));
         }
 
         String encoded = challenge.stream()
@@ -136,8 +149,7 @@ public class GameSessionService {
             throw fail(HttpStatus.BAD_REQUEST, "Invalid level number");
         }
 
-        if (!Set.of("rangoli-memory", "festival-sequence")
-                .contains(gameCode)) {
+        if (!SUPPORTED_GAMES.contains(gameCode)) {
             throw fail(HttpStatus.BAD_REQUEST,
                 "Game engine not yet available");
         }
@@ -183,9 +195,10 @@ public class GameSessionService {
             throw fail(HttpStatus.FORBIDDEN, "Level is locked");
         }
 
+        int bound = symbolBoundForGame(gameCode);
         List<Integer> challenge = new ArrayList<>();
         for (int i = 0; i < level.challengeLength(); i++) {
-            challenge.add(random.nextInt(9));
+            challenge.add(random.nextInt(bound));
         }
 
         String encoded = challenge.stream()
@@ -260,8 +273,9 @@ public class GameSessionService {
             10000.0*correct/expected.size()
         )/100.0;
 
-        int score = correct*100;
-        int duration = (int)elapsed;
+        int score = correct * 100;
+        int duration = (int) elapsed;
+        int attempts = request.attempts() == null ? 1 : Math.max(1, request.attempts());
 
         String submitted = answer.stream()
             .map(String::valueOf)
@@ -271,10 +285,10 @@ public class GameSessionService {
             UPDATE game_sessions
             SET status='COMPLETED',
                 score=?,accuracy=?,duration_seconds=?,
-                attempts=1,submitted_answer=?,
+                attempts=?,submitted_answer=?,
                 completed_at=CURRENT_TIMESTAMP
             WHERE session_uuid=? AND user_id=?
-            """,score,accuracy,duration,submitted,uuid,userId);
+            """, score, accuracy, duration, attempts, submitted, uuid, userId);
 
         if (session.levelId() != null) {
             levelCompletion.process(
@@ -289,7 +303,7 @@ public class GameSessionService {
         }
 
         return new ResultResponse(
-            uuid,score,accuracy,duration,1,"COMPLETED"
+            uuid, score, accuracy, duration, attempts, "COMPLETED"
         );
     }
 
@@ -315,12 +329,14 @@ public class GameSessionService {
     public List<Map<String,Object>> history(long userId) {
 
         return db.queryForList("""
-            SELECT s.session_uuid,g.code,g.title,
+            SELECT s.session_uuid,g.code,g.title,g.dimension,g.cognitive_skill,
+                   gl.level_number,
                    s.difficulty,s.status,s.score,s.accuracy,
                    s.duration_seconds,s.attempts,
                    s.started_at,s.completed_at
             FROM game_sessions s
             JOIN games g ON g.id=s.game_id
+            LEFT JOIN game_levels gl ON gl.id=s.level_id
             WHERE s.user_id=?
             ORDER BY s.started_at DESC,s.id DESC
             LIMIT 100
